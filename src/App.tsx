@@ -37,6 +37,7 @@ const TELEGRAM_CHANNEL_URL = "https://t.me/+Z-7gujGSHxNiY2Rl"
 const APP_VERSION = packageJson.version
 const providerLabel = (provider: Provider) => provider === "dola" ? "Dola" : provider === "migoo" ? "Migoo" : provider === "gemini" ? "Gemini" : provider === "suno" ? "Suno" : provider === "chatgpt" ? "ChatGPT" : provider === "claude" ? "Claude" : provider === "elevenlabs" ? "ElevenLabs" : "Google Flow"
 const providerAvatar = (provider: Provider, avatarUrl: string | null) => provider === "dola" ? "/dola.png" : provider === "migoo" ? "/unnamed.png" : provider === "gemini" ? "/gemini.webp" : provider === "suno" ? "/suno.jpg" : provider === "chatgpt" ? "/chatgpt.jpg" : provider === "claude" ? "/claude-ai-icon.webp" : provider === "elevenlabs" ? "/elevenlabs.png" : (avatarUrl || "/google-flow.png")
+const PROVIDERS: Provider[] = ["claude", "google-flow", "dola", "gemini", "suno", "chatgpt", "elevenlabs"]
 type LicenseState = { plan: string; status: string; expires_at: string | null; lifetime: boolean; last_validated_at: string; device_id: string }
 const licensePlanLabel = (plan: string) => ({ five_minutes: "5 Minutes", one_day: "1 Day", seven_days: "7 Days", thirty_days: "30 Days", one_year: "1 Year", lifetime: "Lifetime" }[plan] || plan)
 const licenseStatusLabel = (status: string) => status ? status.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : "Unavailable"
@@ -106,7 +107,7 @@ export default function App() {
   const [deviceId, setDeviceId] = useState("")
   const [key, setKey] = useState("")
   const [accounts, setAccounts] = useState<Account[]>([])
-  const [provider, setProvider] = useState<Provider>("google-flow")
+  const [provider, setProvider] = useState<Provider>("claude")
   const [accountsLoaded, setAccountsLoaded] = useState(false)
   const [accountsLoadError, setAccountsLoadError] = useState<string | null>(null)
   const [accountsLoadAttempt, setAccountsLoadAttempt] = useState(0)
@@ -504,59 +505,70 @@ export default function App() {
   const openLicensePurchase = () =>
     invoke("open_external_url", { url: LICENSE_PURCHASE_URL })
   if (licenseChecking && !licensed)
-    return <div className="gate" onContextMenu={(event) => event.preventDefault()}><div className="gate-card"><Brand /><h1>Checking your license</h1><p>Connecting securely to Flowpilot License Server…</p></div></div>
+    return (
+      <Gate>
+        <div className="gate-status">
+          <span className="spinner" aria-hidden="true" />
+          <h1>Checking your license</h1>
+          <p>Connecting securely to the Flowpilot license server…</p>
+        </div>
+      </Gate>
+    )
   if (!licensed)
     return (
-      <div className="gate" onContextMenu={(event) => event.preventDefault()}>
-        <div className="gate-card">
-          <Brand />
-          <h1>Enter your license</h1>
-          <p>Activate Flowpilot with your license key.</p>
-          <input
-            autoFocus
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder="Enter your license key"
-            onKeyDown={(e) => e.key === "Enter" && activateLicense()}
-          />
-          <button className="primary wide" onClick={activateLicense} disabled={licenseChecking}>
-            {licenseChecking ? "Activating…" : "Activate Flowpilot →"}
-          </button>
-          {licenseError && <p className="dialog-error">{licenseError}</p>}
-          <button className="purchase-link" onClick={() => void openLicensePurchase()}>
-            <span>Buy a Lifetime license</span>
-            <b>30% OFF</b>
-          </button>
-          <small>
-            🔒 Your Google account login is handled directly in Google Flow.
-            <br />
-            We never store your login details.
-          </small>
+      <Gate>
+        <div className="gate-heading">
+          <h1>Welcome to Flowpilot</h1>
+          <p>Enter your license key to activate this device.</p>
         </div>
-      </div>
+        <label className="field">
+          <span className="field-label">License key</span>
+          <span className="input-with-icon">
+            <Icon name="key" />
+            <input
+              autoFocus
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="Enter your license key"
+              onKeyDown={(e) => e.key === "Enter" && activateLicense()}
+            />
+          </span>
+        </label>
+        <button className="primary wide" onClick={activateLicense} disabled={licenseChecking}>
+          {licenseChecking ? "Activating…" : <>Activate Flowpilot <Icon name="arrow" /></>}
+        </button>
+        {licenseError && <p className="dialog-error" role="alert">{licenseError}</p>}
+        <div className="gate-divider"><span>No license yet?</span></div>
+        <button className="purchase-link" onClick={() => void openLicensePurchase()}>
+          <span>Buy a Lifetime license</span>
+          <b>30% OFF</b>
+        </button>
+        <small className="gate-note">
+          <Icon name="lock" />
+          <span>Your Google login stays inside Google Flow. We never store your login details.</span>
+        </small>
+      </Gate>
     )
   if (!accountsLoaded)
     return (
-      <div className="gate" onContextMenu={(event) => event.preventDefault()}>
-        <div className="gate-card">
-          <Brand />
-          {accountsLoadError ? (
-            <>
-              <h1>Accounts could not be loaded</h1>
-              <p role="alert">{accountsLoadError}</p>
-              <p>Your saved account file has been left unchanged. Retry after checking that it is accessible and valid.</p>
-              <button className="primary wide" onClick={() => setAccountsLoadAttempt((attempt) => attempt + 1)}>
-                Retry loading accounts
-              </button>
-            </>
-          ) : (
-            <>
-              <h1>Loading saved accounts</h1>
-              <p>Flowpilot is reading your account list. Account editing is paused until the saved data is verified.</p>
-            </>
-          )}
-        </div>
-      </div>
+      <Gate>
+        {accountsLoadError ? (
+          <div className="gate-heading">
+            <h1>Accounts could not be loaded</h1>
+            <p role="alert" className="dialog-error">{accountsLoadError}</p>
+            <p>Your saved account file has been left unchanged. Retry after checking that it is accessible and valid.</p>
+            <button className="primary wide" onClick={() => setAccountsLoadAttempt((attempt) => attempt + 1)}>
+              Retry loading accounts
+            </button>
+          </div>
+        ) : (
+          <div className="gate-status">
+            <span className="spinner" aria-hidden="true" />
+            <h1>Loading saved accounts</h1>
+            <p>Flowpilot is reading your account list. Account editing is paused until the saved data is verified.</p>
+          </div>
+        )}
+      </Gate>
     )
   if ((view === "flow" || view === "storyboard") && active || (view === "tts" && ttsAccount))
     return (
@@ -613,18 +625,19 @@ export default function App() {
   return (
     <div className="app" onContextMenu={(event) => event.preventDefault()}>
       <Sidebar view={view} setView={setView} profile={profile} licenseState={licenseState} onStoryboard={openStoryboard} onTts={openFlowpilotTts} />
-      <main className={`content ${view === "prompts" ? "prompts-content" : ""}`}>
-        <header>
-          <div>
+      <main className={`content view-${view}`}>
+        <header className="page-header">
+          <div className="page-title">
             <div className="eyebrow">
-              FLOWPILOT /{" "}
+              {view === "settings" ? "General" : "Workspace"}
+              <span aria-hidden="true">/</span>
               {view === "tts"
-                ? "TTS"
+                ? "Flowpilot TTS"
                 : view === "settings"
-                ? "SETTINGS"
+                ? "Settings"
                 : view === "favorites"
-                ? "FAVORITES"
-                : view === "prompts" ? "PROMPTS" : view === "storyboard" ? "STORYBOARD" : view.toUpperCase()}
+                ? "Favorites"
+                : view === "prompts" ? "Prompt Library" : view === "storyboard" ? "Storyboard" : "Accounts"}
             </div>
             <h1>
               {view === "tts"
@@ -634,10 +647,12 @@ export default function App() {
                 : view === "favorites"
                 ? "Favorite Accounts"
                 : view === "prompts"
-                ? "PROMPTS"
+                ? "Prompt Library"
                 : view === "storyboard"
                 ? "Storyboard"
                 : `${providerLabel(provider)} Accounts`}
+              {view === "accounts" && <span className="title-count">{providerAccounts.length}</span>}
+              {view === "favorites" && <span className="title-count">{favoriteCount}</span>}
             </h1>
             <p>
               {view === "tts"
@@ -652,45 +667,42 @@ export default function App() {
                 ? "Open Storyboard Studio with your selected Google Flow account."
                 : `Manage your ${providerLabel(provider)} accounts in one place.`}
             </p>
-            {view === "accounts" && (
-              <div className="account-count">
-                {providerAccounts.length}{" "}
-                {providerAccounts.length === 1 ? "Account" : "Accounts"}
-              </div>
-            )}
-            {view === "favorites" && (
-              <div className="account-count">{favoriteCount} Favorites</div>
-            )}
-            {view === "accounts" && (
-              <div className="provider-tabs">
-                <button className={provider === "google-flow" ? "active" : ""} onClick={() => setProvider("google-flow")}>Google Flow</button>
-                <button className={provider === "dola" ? "active" : ""} onClick={() => setProvider("dola")}>Dola</button>
-                <button className={provider === "gemini" ? "active" : ""} onClick={() => setProvider("gemini")}>Gemini</button>
-                <button className={provider === "suno" ? "active" : ""} onClick={() => setProvider("suno")}>Suno</button>
-                <button className={provider === "chatgpt" ? "active" : ""} onClick={() => setProvider("chatgpt")}>ChatGPT</button>
-                <button className={provider === "claude" ? "active" : ""} onClick={() => setProvider("claude")}>Claude</button>
-                <button className={provider === "elevenlabs" ? "active" : ""} onClick={() => setProvider("elevenlabs")}>ElevenLabs</button>
-              </div>
-            )}
           </div>
           {view === "accounts" && (
-            <>
             <div className="header-actions">
-              <div className="search">
-                ⌕
+              <label className="search">
+                <Icon name="search" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search accounts..."
                 />
-              </div>
+              </label>
               <button className="primary" onClick={handleAddAccount}>
-                ＋ Add Account
+                <Icon name="plus" /> Add Account
               </button>
             </div>
-            </>
           )}
         </header>
+        {view === "accounts" && (
+          <div className="toolbar">
+            <div className="provider-tabs" role="tablist" aria-label="Providers">
+              {PROVIDERS.map((item) => (
+                <button
+                  key={item}
+                  role="tab"
+                  aria-selected={provider === item}
+                  className={provider === item ? "active" : ""}
+                  onClick={() => setProvider(item)}
+                >
+                  <img src={providerAvatar(item, null)} alt="" />
+                  <span>{providerLabel(item)}</span>
+                  <em>{uiAccounts.filter((account) => (account.provider || "google-flow") === item).length}</em>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {view === "tts" ? (
           <FlowpilotTts account={null} accounts={geminiAccounts} onSelectAccount={selectTtsAccount} onAddAccount={() => { setProvider("gemini"); setView("accounts") }} />
         ) : view === "storyboard" ? (
@@ -746,9 +758,17 @@ export default function App() {
                 />
               ))}
               {view === "accounts" && (
-                <AddAccountCard onAdd={handleAddAccount} />
+                <AddAccountCard label={providerLabel(provider)} onAdd={handleAddAccount} />
               )}
             </div>
+            {view === "favorites" && favoriteCount === 0 && (
+              <div className="empty-state">
+                <span className="empty-icon"><Icon name="favorites" /></span>
+                <h2>No favorites yet</h2>
+                <p>Tap the star on any account card to pin it here.</p>
+                <button className="secondary" onClick={() => setView("accounts")}>Browse accounts</button>
+              </div>
+            )}
             {draggingId && <DragPreview account={accounts.find((a) => a.id === draggingId) || null} point={dragPoint} offset={dragOffset} />}
           </>
         )}
@@ -779,7 +799,20 @@ export default function App() {
             <div className="dialog add-account-dialog" role="dialog" aria-modal="true" aria-labelledby="add-account-title">
               <h2 id="add-account-title">Add Account</h2>
               <p>Choose a provider and enter an account name.</p>
-              <div className="provider-tabs"><button className={newAccountProvider === "google-flow" ? "active" : ""} onClick={() => setNewAccountProvider("google-flow")}>Google Flow</button><button className={newAccountProvider === "dola" ? "active" : ""} onClick={() => setNewAccountProvider("dola")}>Dola</button><button className={newAccountProvider === "gemini" ? "active" : ""} onClick={() => setNewAccountProvider("gemini")}>Gemini</button><button className={newAccountProvider === "suno" ? "active" : ""} onClick={() => setNewAccountProvider("suno")}>Suno</button><button className={newAccountProvider === "chatgpt" ? "active" : ""} onClick={() => setNewAccountProvider("chatgpt")}>ChatGPT</button><button className={newAccountProvider === "claude" ? "active" : ""} onClick={() => setNewAccountProvider("claude")}>Claude</button><button className={newAccountProvider === "elevenlabs" ? "active" : ""} onClick={() => setNewAccountProvider("elevenlabs")}>ElevenLabs</button></div>
+              <div className="provider-picker" role="radiogroup" aria-label="Provider">
+                {PROVIDERS.map((item) => (
+                  <button
+                    key={item}
+                    role="radio"
+                    aria-checked={newAccountProvider === item}
+                    className={newAccountProvider === item ? "active" : ""}
+                    onClick={() => setNewAccountProvider(item)}
+                  >
+                    <img src={providerAvatar(item, null)} alt="" />
+                    <span>{providerLabel(item)}</span>
+                  </button>
+                ))}
+              </div>
               <input
                 autoFocus
                 value={newAccountName}
@@ -824,9 +857,20 @@ export default function App() {
 function Brand() {
   return (
     <div className="brand">
-      <img className="brand-image" src="/foursquare.png" alt="Flowpilot logo" />
-      <span>FLOWPILOT</span>
+      <span className="brand-logo"><img className="brand-image" src="/foursquare.png" alt="Flowpilot logo" /></span>
+      <span className="brand-name">Flowpilot</span>
       <small className="brand-version">v{APP_VERSION}</small>
+    </div>
+  )
+}
+function Gate({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="gate" onContextMenu={(event) => event.preventDefault()}>
+      <div className="gate-glow" aria-hidden="true" />
+      <div className="gate-card">
+        <Brand />
+        {children}
+      </div>
     </div>
   )
 }
@@ -898,7 +942,7 @@ function PromptLibrary({ items, onChange }: { items: PromptItem[]; onChange: (it
   const openEditor = (item?: PromptItem) => { setEditing(item || null); setEditorOpen(true); setForm(item ? { title: item.title, category: item.category, prompt: item.prompt } : { title: "", category: "", prompt: "" }); };
   const setCardColor = async (item: PromptItem, cardColor: string) => { try { const next = await invoke<PromptItem>("set_prompt_card_color", { id: item.id, cardColor }); onChange(items.map((old) => old.id === next.id ? next : old)); setColorPickerId(null); } catch (error) { console.error("Prompt card color failed", error); } };
   const confirmDelete = async () => { if (!pendingDelete) return; const id = pendingDelete.id; try { await invoke("delete_prompt", { id }); onChange(items.filter((old) => old.id !== id)); setPendingDelete(null); } catch (error) { console.error("Prompt delete failed", error); } };
-  return <section className="feature-page prompts-library"><div className="prompt-toolbar"><button className="primary" onClick={() => openEditor()}>＋ New Prompt</button><select className="prompt-category-select" value={category} onChange={(e) => setCategory(e.target.value)}><option value="all">All Categories</option>{categories.map((value) => <option key={value}>{value}</option>)}</select><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search prompts..." /></div>{shown.length > 0 && <div className="prompt-grid">{shown.map((item) => <article ref={(element) => { if (element) promptCardRefs.current.set(item.id, element); else promptCardRefs.current.delete(item.id); }} className={`prompt-card prompt-card-color-${item.cardColor || "default"}`} key={item.id} onClick={() => setDetail(item)}><button className={`prompt-pin-button ${item.pinned ? "is-pinned" : ""}`} type="button" title={item.pinned ? "Unpin prompt" : "Pin prompt"} aria-label={item.pinned ? "Unpin prompt" : "Pin prompt"} aria-busy={pinningIds.size > 0} disabled={pinningIds.size > 0} onClick={(e) => { e.stopPropagation(); void togglePinned(item); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l-1 5 3 3v2h-4v8l-2-2-2 2v-8H6v-2l3-3-1-5Z" /></svg></button><h3>{item.title}</h3><small>{item.category || "Uncategorized"}</small><p className="prompt-preview">{item.prompt}</p><div className="prompt-card-actions"><button onClick={(e) => { e.stopPropagation(); void navigator.clipboard?.writeText(item.prompt); }}>Copy</button> <button onClick={(e) => { e.stopPropagation(); openEditor(item); }}>Edit</button> <button onClick={(e) => { e.stopPropagation(); setPendingDelete(item); }}>Delete</button> <button className="prompt-color-trigger" title="Choose card color" aria-label="Choose card color" onClick={(e) => { e.stopPropagation(); setColorPickerId(colorPickerId === item.id ? null : item.id); }}>Color</button></div>{colorPickerId === item.id && <div className="prompt-color-menu" onClick={(e) => e.stopPropagation()} role="group" aria-label="Card colors">{PROMPT_CARD_COLORS.map((color) => <button key={color.id} className={item.cardColor === color.id || (!item.cardColor && color.id === "default") ? "selected" : ""} title={color.label} aria-label={color.label} onClick={() => void setCardColor(item, color.id)}><span className={`prompt-color-swatch prompt-color-swatch-${color.id}`} /></button>)}</div>}</article>)}</div>}{editorOpen && <div className="overlay"><div className="dialog"><h2>{editing ? "Edit Prompt" : "New Prompt"}</h2><input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /><input placeholder="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /><textarea placeholder="Prompt" value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />{saveError && <p className="dialog-error">{saveError}</p>}<div className="dialog-actions"><button className="secondary" onClick={() => { setEditing(null); setEditorOpen(false); setSaveError(""); setForm({ title: "", category: "", prompt: "" }) }}>Cancel</button><button className="primary" onClick={() => void save()}>Save</button></div></div></div>}{detail && <div className="overlay"><div className="dialog"><h2>{detail.title}</h2><small className="prompt-detail-meta">{detail.category || "Uncategorized"}</small><div className="prompt-detail">{detail.prompt}</div><div className="dialog-actions"><button className="secondary" onClick={() => setDetail(null)}>Close</button></div></div></div>}{pendingDelete && <div className="overlay"><div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-prompt-title"><h2 id="delete-prompt-title">Delete {pendingDelete.title}?</h2><p>This removes the prompt card from Flowpilot. Your saved prompt is not affected.</p><div className="dialog-actions"><button className="secondary" onClick={() => setPendingDelete(null)}>Cancel</button><button className="danger" onClick={() => void confirmDelete()}>Delete prompt</button></div></div></div>}</section>;
+  return <section className="feature-page prompts-library"><div className="prompt-toolbar"><button className="primary" onClick={() => openEditor()}><Icon name="plus" /> New Prompt</button><select className="prompt-category-select" value={category} onChange={(e) => setCategory(e.target.value)}><option value="all">All Categories</option>{categories.map((value) => <option key={value}>{value}</option>)}</select><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search prompts..." /></div>{shown.length === 0 && <div className="empty-state"><span className="empty-icon"><Icon name="prompts" /></span><h2>{items.length === 0 ? "No prompts yet" : "No matching prompts"}</h2><p>{items.length === 0 ? "Save prompts you use often and copy them in one click." : "Try another search or category."}</p>{items.length === 0 && <button className="primary" onClick={() => openEditor()}><Icon name="plus" /> New Prompt</button>}</div>}{shown.length > 0 && <div className="prompt-grid">{shown.map((item) => <article ref={(element) => { if (element) promptCardRefs.current.set(item.id, element); else promptCardRefs.current.delete(item.id); }} className={`prompt-card prompt-card-color-${item.cardColor || "default"}`} key={item.id} onClick={() => setDetail(item)}><button className={`prompt-pin-button ${item.pinned ? "is-pinned" : ""}`} type="button" title={item.pinned ? "Unpin prompt" : "Pin prompt"} aria-label={item.pinned ? "Unpin prompt" : "Pin prompt"} aria-busy={pinningIds.size > 0} disabled={pinningIds.size > 0} onClick={(e) => { e.stopPropagation(); void togglePinned(item); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l-1 5 3 3v2h-4v8l-2-2-2 2v-8H6v-2l3-3-1-5Z" /></svg></button><h3>{item.title}</h3><small>{item.category || "Uncategorized"}</small><p className="prompt-preview">{item.prompt}</p><div className="prompt-card-actions"><button onClick={(e) => { e.stopPropagation(); void navigator.clipboard?.writeText(item.prompt); }}>Copy</button> <button onClick={(e) => { e.stopPropagation(); openEditor(item); }}>Edit</button> <button onClick={(e) => { e.stopPropagation(); setPendingDelete(item); }}>Delete</button> <button className="prompt-color-trigger" title="Choose card color" aria-label="Choose card color" onClick={(e) => { e.stopPropagation(); setColorPickerId(colorPickerId === item.id ? null : item.id); }}>Color</button></div>{colorPickerId === item.id && <div className="prompt-color-menu" onClick={(e) => e.stopPropagation()} role="group" aria-label="Card colors">{PROMPT_CARD_COLORS.map((color) => <button key={color.id} className={item.cardColor === color.id || (!item.cardColor && color.id === "default") ? "selected" : ""} title={color.label} aria-label={color.label} onClick={() => void setCardColor(item, color.id)}><span className={`prompt-color-swatch prompt-color-swatch-${color.id}`} /></button>)}</div>}</article>)}</div>}{editorOpen && <div className="overlay"><div className="dialog"><h2>{editing ? "Edit Prompt" : "New Prompt"}</h2><input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /><input placeholder="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /><textarea placeholder="Prompt" value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />{saveError && <p className="dialog-error">{saveError}</p>}<div className="dialog-actions"><button className="secondary" onClick={() => { setEditing(null); setEditorOpen(false); setSaveError(""); setForm({ title: "", category: "", prompt: "" }) }}>Cancel</button><button className="primary" onClick={() => void save()}>Save</button></div></div></div>}{detail && <div className="overlay"><div className="dialog"><h2>{detail.title}</h2><small className="prompt-detail-meta">{detail.category || "Uncategorized"}</small><div className="prompt-detail">{detail.prompt}</div><div className="dialog-actions"><button className="secondary" onClick={() => setDetail(null)}>Close</button></div></div></div>}{pendingDelete && <div className="overlay"><div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-prompt-title"><h2 id="delete-prompt-title">Delete {pendingDelete.title}?</h2><p>This removes the prompt card from Flowpilot. Your saved prompt is not affected.</p><div className="dialog-actions"><button className="secondary" onClick={() => setPendingDelete(null)}>Cancel</button><button className="danger" onClick={() => void confirmDelete()}>Delete prompt</button></div></div></div>}</section>;
 }
 
 function Sidebar({
@@ -955,67 +999,80 @@ function Sidebar({
   return (
     <aside onContextMenu={(event) => event.preventDefault()}>
       <Brand />
-      <div className="side-label">WORKSPACE</div>
-      <button
-        className={view === "accounts" ? "active" : ""}
-        onClick={() => setView("accounts")}
-      >
-        <SidebarIcon name="accounts" /> <span>Accounts</span>
-      </button>
-      <button
-        className={view === "favorites" ? "active" : ""}
-        onClick={() => setView("favorites")}
-      >
-        <SidebarIcon name="favorites" /> <span>Favorites</span>
-      </button>
-      <button className={view === "prompts" ? "active" : ""} onClick={() => setView("prompts")}>
-        <SidebarIcon name="prompts" /> <span>Prompt Library</span>
-      </button>
-      <button className={view === "storyboard" ? "active" : ""} onClick={onStoryboard}>
-        <SidebarIcon name="storyboard" /> <span>Storyboard</span>
-      </button>
-      <button className={view === "tts" ? "active" : ""} onClick={onTts}>
-        <SidebarIcon name="tts" /> <span>Flowpilot TTS</span>
-      </button>
-      <div className="rule" />
-      <div className="side-label">GENERAL</div>
-      <button
-        className={view === "settings" ? "active" : ""}
-        onClick={() => setView("settings")}
-      >
-        <SidebarIcon name="settings" /> <span>Settings</span>
-      </button>
+      <nav className="side-nav" aria-label="Main">
+        <div className="side-label">Workspace</div>
+        <button className={view === "accounts" || view === "flow" ? "active" : ""} onClick={() => setView("accounts")} title="Accounts">
+          <Icon name="accounts" /> <span>Accounts</span>
+        </button>
+        <button className={view === "favorites" ? "active" : ""} onClick={() => setView("favorites")} title="Favorites">
+          <Icon name="favorites" /> <span>Favorites</span>
+        </button>
+        <button className={view === "prompts" ? "active" : ""} onClick={() => setView("prompts")} title="Prompt Library">
+          <Icon name="prompts" /> <span>Prompt Library</span>
+        </button>
+        <button className={view === "storyboard" ? "active" : ""} onClick={onStoryboard} title="Storyboard">
+          <Icon name="storyboard" /> <span>Storyboard</span>
+        </button>
+        <button className={view === "tts" ? "active" : ""} onClick={onTts} title="Flowpilot TTS">
+          <Icon name="tts" /> <span>Flowpilot TTS</span>
+        </button>
+        <div className="side-label">General</div>
+        <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")} title="Settings">
+          <Icon name="settings" /> <span>Settings</span>
+        </button>
+      </nav>
       <div className="side-bottom">
-        <div className="avatar">
-          {profile.avatar ? (
-            <img src={profile.avatar} alt="Flowpilot profile" />
-          ) : (
-            "YK"
-          )}
-        </div>
-        <div>
-          <div className="side-license-info">
-            <div className="license-summary">
-              <span>LICENSE <b>{licenseState ? licenseStatusLabel(licenseState.status) : "Unavailable"}</b></span>
-              <strong>{licenseState ? licensePlanLabel(licenseState.plan) : "No license"}</strong>
-            </div>
-            <div className="license-countdown-row">
-              <span>{licenseState?.lifetime ? "Access" : "Time left"}</span>
-              <strong>{countdown}</strong>
-            </div>
-            {timeProgress !== null && <div className="license-timer-track" role="progressbar" aria-label="License time remaining" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(timeProgress)}>
-              <span className="license-timer-fill" style={{ width: `${timeProgress}%` }} />
-            </div>}
-            <span className="license-expiry">{licenseState?.lifetime ? "Lifetime access" : `Expires ${licenseExpiryLabel(licenseState)}`}</span>
+        <div className="side-license-info">
+          <div className="license-summary">
+            <span className={`license-status ${(licenseState?.status || "unavailable").toLowerCase()}`}>
+              <i aria-hidden="true" />{licenseState ? licenseStatusLabel(licenseState.status) : "Unavailable"}
+            </span>
+            <strong>{licenseState ? licensePlanLabel(licenseState.plan) : "No license"}</strong>
           </div>
+          <div className="license-countdown-row">
+            <span>{licenseState?.lifetime ? "Access" : "Time left"}</span>
+            <strong>{countdown}</strong>
+          </div>
+          {timeProgress !== null && <div className="license-timer-track" role="progressbar" aria-label="License time remaining" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(timeProgress)}>
+            <span className="license-timer-fill" style={{ width: `${timeProgress}%` }} />
+          </div>}
+          <span className="license-expiry">{licenseState?.lifetime ? "Lifetime access" : `Expires ${licenseExpiryLabel(licenseState)}`}</span>
         </div>
+        <button className="side-profile" onClick={() => setView("settings")} title="Profile and settings">
+          <span className="avatar">
+            {profile.avatar ? <img src={profile.avatar} alt="Flowpilot profile" /> : (profile.name || "F").slice(0, 1).toUpperCase()}
+          </span>
+          <span className="side-profile-text">
+            <b>{profile.name || "Flowpilot"}</b>
+            <small>Local profile</small>
+          </span>
+        </button>
       </div>
     </aside>
   )
 }
-function SidebarIcon({ name }: { name: "accounts" | "favorites" | "license" | "updates" | "info" | "settings" | "prompts" | "storyboard" | "tts" }) {
+type IconName = "accounts" | "favorites" | "license" | "updates" | "info" | "settings" | "prompts" | "storyboard" | "tts" | "plus" | "search" | "arrow" | "back" | "expand" | "shrink" | "edit" | "trash" | "more" | "key" | "lock" | "shield" | "user" | "laptop" | "check" | "send" | "sparkle" | "chevron"
+function Icon({ name }: { name: IconName }) {
   const common = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true }
-  const paths = {
+  const paths: Record<IconName, React.ReactNode> = {
+    plus: <path d="M12 5v14M5 12h14" />,
+    search: <><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></>,
+    arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
+    back: <path d="M15 6l-6 6 6 6" />,
+    chevron: <path d="m6 9 6 6 6-6" />,
+    expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
+    shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
+    edit: <path d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4" />,
+    trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />,
+    more: <><circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none" /></>,
+    key: <><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9M17 6l3 3M14 9l2 2" /></>,
+    lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
+    shield: <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" />,
+    user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+    laptop: <><rect x="5" y="5" width="14" height="10" rx="1.5" /><path d="M3 19h18" /></>,
+    check: <path d="m5 12 5 5 9-10" />,
+    send: <path d="m21 3-9 18-2-8-8-2 19-8ZM10 13l4-4" />,
+    sparkle: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" />,
     accounts: <><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></>,
     favorites: <path d="m12 4 2.5 5.1 5.6.8-4 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-4 5.6-.8L12 4Z" />,
     license: <><path d="M7 4h10l2 3v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7l2-3Z" /><path d="M9 4v4h6V4M9 13h6M9 17h4" /></>,
@@ -1026,7 +1083,7 @@ function SidebarIcon({ name }: { name: "accounts" | "favorites" | "license" | "u
     storyboard: <><rect x="4" y="5" width="16" height="14" rx="2" /><path d="m9 5 2 4h4l2-4M8 14h8M8 17h5" /></>,
     tts: <><path d="M12 3v12a3 3 0 1 1-2.8-3" /><path d="M12 5c2 2 4 2 6 2v8a6 6 0 0 1-6 6" /></>,
   }
-  return <svg className="sidebar-icon" {...common}>{paths[name]}</svg>
+  return <svg className="icon" {...common}>{paths[name]}</svg>
 }
 function FlowpilotTts({
   account,
@@ -1139,20 +1196,10 @@ function FlowpilotTts({
 function LicensePage({ licenseState, onBuy }: { licenseState: LicenseState | null; onBuy: () => void }) {
   return (
     <div className="feature-page license-settings-panel">
-      <div className="plan-grid">
-        {plans.map((plan) => (
-          <section className="plan-card" key={plan.name}>
-            <div className="eyebrow">{plan.name.toUpperCase()}</div>
-            <s>{plan.originalPrice}</s>
-            <strong>{plan.price}</strong>
-            <p>{plan.description}.</p>
-          </section>
-        ))}
-      </div>
       <section className="license-info">
         <div className="current-license-heading">
-          <div className="eyebrow">CURRENT LICENSE</div>
-          <h2>Current License</h2>
+          <div className="eyebrow">Current license</div>
+          <h2>{licenseState ? `${licensePlanLabel(licenseState.plan)} plan` : "No active license"}</h2>
         </div>
         <div className="license-stats">
           <span>
@@ -1161,7 +1208,7 @@ function LicensePage({ licenseState, onBuy }: { licenseState: LicenseState | nul
           </span>
           <span>
             <b>Status</b>
-            {licenseState ? licenseStatusLabel(licenseState.status) : "Unavailable"}
+            <em className={`license-status ${(licenseState?.status || "unavailable").toLowerCase()}`}><i aria-hidden="true" />{licenseState ? licenseStatusLabel(licenseState.status) : "Unavailable"}</em>
           </span>
           <span>
             <b>Expires</b>
@@ -1170,6 +1217,26 @@ function LicensePage({ licenseState, onBuy }: { licenseState: LicenseState | nul
         </div>
         <button className="secondary license-manage-button" onClick={onBuy}>Manage License</button>
       </section>
+      <div className="section-heading">
+        <h3>Plans</h3>
+        <p>Extend or upgrade your access at any time.</p>
+      </div>
+      <div className="plan-grid">
+        {plans.map((plan) => (
+          <section className={`plan-card ${plan.name === "Lifetime" ? "featured" : ""}`} key={plan.name}>
+            <div className="plan-card-head">
+              <div className="eyebrow">{plan.name}</div>
+              {plan.name === "Lifetime" && <span className="badge">Best value</span>}
+            </div>
+            <div className="plan-price">
+              <strong>{plan.price}</strong>
+              <s>{plan.originalPrice}</s>
+            </div>
+            <p>{plan.description}.</p>
+            <button className={plan.name === "Lifetime" ? "primary" : "secondary"} onClick={onBuy}>Get {plan.name}</button>
+          </section>
+        ))}
+      </div>
     </div>
   )
 }
@@ -1191,20 +1258,28 @@ function UpdatePanel({ currentVersion, latestVersion, phase, available, download
   return (
     <section className="info-card update-panel" aria-label="Application Update">
       <div className="update-version-row">
-        <div><div className="eyebrow">CURRENT VERSION</div><h2>{currentVersion}</h2></div>
-        <div><div className="eyebrow">LATEST VERSION</div><h2>{latestVersion}</h2></div>
-        <span className="badge" role="status">{UPDATE_STATUS[phase]}</span>
+        <div><div className="eyebrow">Current version</div><h2>{currentVersion}</h2></div>
+        <div><div className="eyebrow">Latest version</div><h2>{latestVersion}</h2></div>
+        <span className={`badge update-badge ${phase}`} role="status">{UPDATE_STATUS[phase]}</span>
       </div>
+      {phase === "downloading" && <UpdateProgress progress={progress} downloaded={downloaded} />}
       <div className="update-action-row">
-        <button className="secondary" onClick={onCheck} disabled={busy}>Check for Updates</button>
+        <button className="secondary" onClick={onCheck} disabled={busy}><Icon name="updates" /> Check for Updates</button>
         {available && <button className="primary" onClick={onUpdate} disabled={busy}>{updateLabel}</button>}
       </div>
-      {phase === "downloading" && <div className="update-progress" role="status">{progress === null ? `${Math.round(downloaded / 1024)} KB downloaded` : `${progress}% downloaded`}</div>}
       {phase === "error" && <p className="update-error" role="alert">{error || "The update check or installation failed. Check your connection and try again."}</p>}
     </section>
   )
 }
 
+function UpdateProgress({ progress, downloaded }: { progress: number | null; downloaded: number }) {
+  return (
+    <div className="update-progress" role="status">
+      <span className="progress-track"><span className={`progress-fill ${progress === null ? "indeterminate" : ""}`} style={progress === null ? undefined : { width: `${progress}%` }} /></span>
+      <span>{progress === null ? `${Math.round(downloaded / 1024)} KB downloaded` : `${progress}% downloaded`}</span>
+    </div>
+  )
+}
 function UpdatesPage(props: UpdatePanelProps & { releaseNotes: string[] }) {
   return (
     <div className="feature-page">
@@ -1233,10 +1308,10 @@ function UpdateNotice({ currentVersion, latestVersion, phase, downloaded, conten
   return (
     <div className="overlay update-notice-overlay">
       <div className="dialog update-notice" role="dialog" aria-modal="true" aria-labelledby="update-notice-title">
-        <div className="eyebrow">APPLICATION UPDATE</div>
+        <span className="dialog-icon"><Icon name="sparkle" /></span>
         <h2 id="update-notice-title">Update available</h2>
-        <p>Flowpilot {currentVersion} can be updated to version {latestVersion}.</p>
-        {phase === "downloading" && <p className="update-progress" role="status">{progress === null ? `${Math.round(downloaded / 1024)} KB downloaded` : `${progress}% downloaded`}</p>}
+        <p>Flowpilot {currentVersion} can be updated to version {latestVersion}. Your accounts and license stay as they are.</p>
+        {phase === "downloading" && <UpdateProgress progress={progress} downloaded={downloaded} />}
         {phase === "error" && <p className="update-error" role="alert">{error || "The update could not be installed. Check your connection and try again."}</p>}
         <div className="dialog-actions">
           <button className="secondary" onClick={onLater} disabled={busy}>Later</button>
@@ -1288,12 +1363,12 @@ function InfoPage() {
       </div>
       <section className="privacy-info info-card">
         <div className="privacy-heading">
-          <div className="eyebrow">PRIVACY &amp; SECURITY</div>
+          <div className="eyebrow">Privacy &amp; security</div>
           <h2>Your accounts stay under your control.</h2>
-          <span className="badge">LOCAL ACCOUNT DATA</span>
+          <span className="badge">Local account data</span>
         </div>
         <div className="privacy-row">
-          <span>🔒</span>
+          <span><Icon name="lock" /></span>
           <div>
             <h3>Google Login Stays in Google Flow</h3>
             <p>
@@ -1304,7 +1379,7 @@ function InfoPage() {
           </div>
         </div>
         <div className="privacy-row">
-          <span>🔑</span>
+          <span><Icon name="key" /></span>
           <div>
             <h3>No Password Storage</h3>
             <p>
@@ -1314,7 +1389,7 @@ function InfoPage() {
           </div>
         </div>
         <div className="privacy-row">
-          <span>💻</span>
+          <span><Icon name="laptop" /></span>
           <div>
             <h3>Local Account Management</h3>
             <p>
@@ -1324,7 +1399,7 @@ function InfoPage() {
           </div>
         </div>
         <div className="privacy-row">
-          <span>🛡️</span>
+          <span><Icon name="shield" /></span>
           <div>
             <h3>No Unnecessary Account Data Collection</h3>
             <p>
@@ -1341,19 +1416,19 @@ function InfoPage() {
           Join the Flowpilot Telegram group for help, discussions, and updates.
         </p>
         <button className="secondary" onClick={() => void invoke("open_external_url", { url: TELEGRAM_CHANNEL_URL })}>
-          Join Telegram Group
+          <Icon name="send" /> Join Telegram Group
         </button>
       </section>
     </div>
   )
 }
 
-function AddAccountCard({ onAdd }: { onAdd: () => void }) {
+function AddAccountCard({ label, onAdd }: { label: string; onAdd: () => void }) {
   return (
     <button className="add-card" onClick={onAdd}>
-      <span>＋</span>
+      <span className="add-icon"><Icon name="plus" /></span>
       <b>Add Account</b>
-      <small>Add another Google Flow account</small>
+      <small>Add another {label} account</small>
     </button>
   )
 }
@@ -1386,15 +1461,25 @@ function Card({
   return (
     <article data-account-id={a.id} onPointerDown={onPointerDown} className={`card ${dragEnabled ? "is-draggable" : ""} ${isDragging ? "is-dragging" : ""} ${isDropTarget ? "is-drop-target" : ""}`}>
       <div className="card-top">
+        <div className={`avatar large provider-avatar-${a.provider}`}>
+          <img
+            src={providerAvatar(a.provider, a.avatarUrl)}
+            alt={`${providerLabel(a.provider)} account`}
+            draggable={false}
+          />
+        </div>
+        <div className="card-top-actions">
         <button
           className={`star ${a.favorite ? "fav" : ""}`}
           onClick={onFavorite}
+          aria-label={a.favorite ? "Remove from Favorites" : "Add to Favorites"}
+          title={a.favorite ? "Remove from Favorites" : "Add to Favorites"}
         >
-          {a.favorite ? "★" : "☆"}
+          <Icon name="favorites" />
         </button>
         <div className="menu-wrap">
-          <button className="more" onClick={onMenu}>
-            •••
+          <button className="more" onClick={onMenu} aria-label="More actions" title="More actions">
+            <Icon name="more" />
           </button>
           {menuOpen && (
             <div className="account-menu">
@@ -1409,21 +1494,18 @@ function Card({
             </div>
           )}
         </div>
+        </div>
       </div>
-      <div className={`avatar large provider-avatar-${a.provider}`}>
-        <img
-          src={providerAvatar(a.provider, a.avatarUrl)}
-          alt={`${providerLabel(a.provider)} account`}
-          draggable={false}
-        />
+      <div className="card-body">
+        <h2 title={a.name}>{a.name}</h2>
+        <p className="card-provider"><i aria-hidden="true" />{providerLabel(a.provider)}</p>
       </div>
-      <h2>{a.name}</h2>
       <button className="primary wide" onClick={onOpen}>
-        Open {providerLabel(a.provider)} <span>→</span>
+        Open {providerLabel(a.provider)} <Icon name="arrow" />
       </button>
       <div className="card-links">
-        <button onClick={onRename}>✎ Rename</button>
-        <button onClick={onDelete}>⌫ Remove</button>
+        <button onClick={onRename}><Icon name="edit" /> Rename</button>
+        <button onClick={onDelete}><Icon name="trash" /> Remove</button>
       </div>
     </article>
   )
@@ -1433,10 +1515,12 @@ function DragPreview({ account, point, offset }: { account: Account | null; poin
   return (
     <div className="custom-drag-layer" aria-hidden="true">
       <article className="drag-preview-card" style={{ transform: `translate3d(${point.x - offset.x}px, ${point.y - offset.y}px, 0) scale(1.04) rotate(2deg)` }}>
-        <div className="card-top"><span className={`star ${account.favorite ? "fav" : ""}`}>{account.favorite ? "★" : "☆"}</span><span className="more">•••</span></div>
-        <div className={`avatar large provider-avatar-${account.provider}`}><img src={providerAvatar(account.provider, account.avatarUrl)} alt="" /></div>
-        <h2>{account.name}</h2>
-        <div className="primary wide">Open {providerLabel(account.provider)} <span>→</span></div>
+        <div className="card-top">
+          <div className={`avatar large provider-avatar-${account.provider}`}><img src={providerAvatar(account.provider, account.avatarUrl)} alt="" /></div>
+          <div className="card-top-actions"><span className={`star ${account.favorite ? "fav" : ""}`}><Icon name="favorites" /></span><span className="more"><Icon name="more" /></span></div>
+        </div>
+        <div className="card-body"><h2>{account.name}</h2><p className="card-provider"><i aria-hidden="true" />{providerLabel(account.provider)}</p></div>
+        <div className="primary wide">Open {providerLabel(account.provider)} <Icon name="arrow" /></div>
       </article>
     </div>
   )
@@ -1472,14 +1556,31 @@ function Settings({
   onBuy: () => void
   releaseNotes: string[]
 }) {
+  const [tab, setTab] = useState<"general" | "license" | "updates" | "help">(available ? "updates" : "general")
+  const tabs: { id: typeof tab; label: string; icon: IconName }[] = [
+    { id: "general", label: "General", icon: "user" },
+    { id: "license", label: "License", icon: "license" },
+    { id: "updates", label: "Updates", icon: "updates" },
+    { id: "help", label: "Help", icon: "info" },
+  ]
   return (
     <div className="settings">
+      <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+        {tabs.map((item) => (
+          <button key={item.id} role="tab" aria-selected={tab === item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
+            <Icon name={item.icon} /> <span>{item.label}</span>
+            {item.id === "updates" && available && <i className="tab-dot" aria-label="Update available" />}
+          </button>
+        ))}
+      </div>
+      {tab === "general" && (
+      <div className="settings-grid">
       <section className="settings-profile-panel">
         <label className="setting-icon profile-avatar-input">
           {profile.avatar ? (
             <img src={profile.avatar} alt="Flowpilot profile" />
           ) : (
-            "YK"
+            (profile.name || "F").slice(0, 1).toUpperCase()
           )}
           <input
             id="profile-avatar-input"
@@ -1509,31 +1610,37 @@ function Settings({
           </button>
         </label>
         <div>
-          <div className="eyebrow">PROFILE</div>
+          <div className="eyebrow">Profile</div>
           <h2>Your Flowpilot profile</h2>
-          <p>Local desktop profile used for your account manager.</p>
+          <p>Local desktop profile used for your account manager. Click the photo to change it.</p>
         </div>
       </section>
       <section className="settings-privacy-panel">
+        <span className="setting-icon"><Icon name="shield" /></span>
         <div>
-          <div className="eyebrow">PRIVACY & SECURITY</div>
+          <div className="eyebrow">Privacy &amp; security <span className="badge">Local only</span></div>
           <h2>Your data stays local</h2>
           <p>
             Flowpilot stores account metadata on this device. Google passwords
             and credentials are never captured.
           </p>
         </div>
-        <span className="badge">LOCAL ONLY</span>
       </section>
-      <div className="settings-group-heading license-heading">
-        <div className="eyebrow">LICENSE</div>
-        <h2>License and activation</h2>
+      <section className="settings-about-panel">
+        <span className="setting-icon"><Icon name="info" /></span>
+        <div>
+          <div className="eyebrow">About</div>
+          <h2>
+            Flowpilot <span className="muted">v{APP_VERSION}</span>
+          </h2>
+          <p>Desktop workspace and multi-account manager for your AI tools.</p>
+        </div>
+      </section>
       </div>
-      <LicensePage licenseState={licenseState} onBuy={onBuy} />
-      <div className="settings-group-heading update-heading">
-        <div className="eyebrow">APPLICATION UPDATE</div>
-        <h2>Version and updates</h2>
-      </div>
+      )}
+      {tab === "license" && <LicensePage licenseState={licenseState} onBuy={onBuy} />}
+      {tab === "updates" && (
+      <div className="settings-grid">
       <UpdatePanel
         currentVersion={currentVersion}
         latestVersion={latestVersion}
@@ -1547,25 +1654,14 @@ function Settings({
       />
       <section className="release-notes">
         <div>
-          <div className="eyebrow">WHAT'S NEW</div>
+          <div className="eyebrow">What's new</div>
           {releaseNotes.length === 0 && <p>{phase === "upToDate" ? "You are using the latest version." : "Release notes will appear here after checking for updates."}</p>}
-          {releaseNotes.map((note) => <p key={note}>• {note}</p>)}
+          {releaseNotes.length > 0 && <ul>{releaseNotes.map((note) => <li key={note}><Icon name="check" /> {note}</li>)}</ul>}
         </div>
       </section>
-      <div className="settings-group-heading info-heading">
-        <div className="eyebrow">INFO</div>
-        <h2>Using Flowpilot</h2>
       </div>
-      <InfoPage />
-      <section className="settings-about-panel">
-        <div>
-          <div className="eyebrow">ABOUT</div>
-          <h2>
-            Flowpilot <span className="muted">{APP_VERSION}</span>
-          </h2>
-          <p>Google Flow desktop workspace and multi-account manager.</p>
-        </div>
-      </section>
+      )}
+      {tab === "help" && <InfoPage />}
     </div>
   )
 }
@@ -1658,15 +1754,15 @@ function FlowShell({
   return (
     <div className={`flow-shell ${navigatorOpen ? "navigator-open" : ""}`}>
       <div className="flow-bar">
-        <button className="back" onClick={onBack}>‹ Accounts</button>
-        <span>{status}</span>
+        <button className="back" onClick={onBack}><Icon name="back" /> Accounts</button>
+        <span className="flow-status"><i aria-hidden="true" />{status}</span>
         <div className="flow-controls">
           {storyboard && <button className="secondary" onClick={onRetry}>Retry Storyboard</button>}
           <div className="mini-navigator">
             <button className="navigator-trigger" onClick={onToggleNavigator} aria-expanded={navigatorOpen}>
               <img src={providerAvatar(account.provider, account.avatarUrl)} alt="" />
               <span>{account.name}</span>
-              <span aria-hidden="true">▾</span>
+              <span aria-hidden="true"><Icon name="chevron" /></span>
             </button>
             {navigatorOpen && (
               <div className="navigator-menu">
@@ -1684,7 +1780,7 @@ function FlowShell({
             )}
           </div>
           <button className="fullscreen" onClick={onToggleFullView}>
-            {fullView ? "Exit Full View" : "Full View"}
+            <Icon name={fullView ? "shrink" : "expand"} /> {fullView ? "Exit Full View" : "Full View"}
           </button>
         </div>
       </div>
