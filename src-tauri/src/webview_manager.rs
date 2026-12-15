@@ -99,6 +99,7 @@ const SUNO_URL: &str = "https://suno.com/";
 const CHATGPT_URL: &str = "https://chatgpt.com/";
 const CLAUDE_URL: &str = "https://claude.ai/";
 const ELEVENLABS_URL: &str = "https://elevenlabs.io/";
+const MUSE_URL: &str = "https://muse.ai/";
 const GEMINI_TTS_URL: &str = "https://share.gemini.google/jLVZLHqihx0e";
 const WEBVIEW_LABEL_PREFIX: &str = "google-flow";
 const MAX_CACHED_WEBVIEWS: usize = 10;
@@ -183,6 +184,25 @@ fn is_allowed_elevenlabs_auth_host(host: &str) -> bool {
             | "login.microsoftonline.com"
             | "microsoftonline.com"
     )
+}
+
+// Muse milik Meta, jadi login bisa lewat akun Meta, Facebook, atau Instagram.
+fn is_allowed_muse_auth_host(host: &str) -> bool {
+    host == "muse.ai"
+        || host.ends_with(".muse.ai")
+        || host == "meta.com"
+        || host.ends_with(".meta.com")
+        || matches!(
+            host,
+            "facebook.com"
+                | "www.facebook.com"
+                | "m.facebook.com"
+                | "instagram.com"
+                | "www.instagram.com"
+                | "accounts.google.com"
+                | "accounts.google.co.id"
+                | "appleid.apple.com"
+        )
 }
 
 #[cfg(windows)]
@@ -458,7 +478,7 @@ impl Default for WebviewManager {
 }
 
 fn webview_label(account_id: &str, provider: Option<&str>) -> String {
-    format!("{}-{account_id}", match provider { Some("dola") => "dola", Some("migoo") => "migoo", Some("gemini") => "gemini", Some("suno") => "suno", Some("chatgpt") => "chatgpt", Some("claude") => "claude", Some("elevenlabs") => "elevenlabs", Some("gemini-tts") => "flowpilot-tts", _ => WEBVIEW_LABEL_PREFIX })
+    format!("{}-{account_id}", match provider { Some("dola") => "dola", Some("migoo") => "migoo", Some("gemini") => "gemini", Some("suno") => "suno", Some("chatgpt") => "chatgpt", Some("claude") => "claude", Some("elevenlabs") => "elevenlabs", Some("muse") => "muse", Some("gemini-tts") => "flowpilot-tts", _ => WEBVIEW_LABEL_PREFIX })
 }
 
 fn touch_webview(state: &WebviewManager, label: &str) -> Result<(), String> {
@@ -559,7 +579,7 @@ fn profile_path_for_provider<R: Runtime>(
     account_id: &str,
     provider: &str,
 ) -> Result<PathBuf, String> {
-    if provider != "chatgpt" && provider != "claude" && provider != "elevenlabs" {
+    if provider != "chatgpt" && provider != "claude" && provider != "elevenlabs" && provider != "muse" {
         return profile_path(app, account_id);
     }
     validate_account_id(account_id)?;
@@ -632,6 +652,7 @@ pub fn open<R: Runtime>(
             "chatgpt" => CHATGPT_URL,
             "claude" => CLAUDE_URL,
             "elevenlabs" => ELEVENLABS_URL,
+            "muse" => MUSE_URL,
             "gemini-tts" => GEMINI_TTS_URL,
             "storyboard" => STORYBOARD_URL,
             _ => GOOGLE_FLOW_URL,
@@ -714,6 +735,7 @@ pub fn open<R: Runtime>(
             "chatgpt" => CHATGPT_URL,
             "claude" => CLAUDE_URL,
             "elevenlabs" => ELEVENLABS_URL,
+            "muse" => MUSE_URL,
             "storyboard" => STORYBOARD_URL,
             _ => GOOGLE_FLOW_URL,
         }
@@ -736,6 +758,7 @@ pub fn open<R: Runtime>(
             crate::webview_download_bridge::CHATGPT_IMAGE_DOWNLOAD_SCRIPT,
         ),
         "claude" => String::new(),
+        "muse" => String::new(),
         "elevenlabs" => crate::webview_download_bridge::INIT_SCRIPT.to_string(),
         _ => crate::webview_download_bridge::INIT_SCRIPT.to_string(),
     };
@@ -746,6 +769,7 @@ pub fn open<R: Runtime>(
     let allow_chatgpt_popups = provider == "chatgpt";
     let allow_claude_popups = provider == "claude";
     let allow_elevenlabs_popups = provider == "elevenlabs";
+    let allow_muse_popups = provider == "muse";
     let restrict_suno_navigation = allow_suno_popups;
     let tts_login_seen = Arc::new(AtomicBool::new(false));
     let tts_redirect_target = initial_url.clone();
@@ -859,6 +883,11 @@ pub fn open<R: Runtime>(
                 && is_allowed_elevenlabs_auth_host(host)
             {
                 tauri::webview::NewWindowResponse::Allow
+            } else if allow_muse_popups
+                && url.scheme() == "https"
+                && is_allowed_muse_auth_host(host)
+            {
+                tauri::webview::NewWindowResponse::Allow
             } else {
                 tauri::webview::NewWindowResponse::Deny
             }
@@ -872,7 +901,7 @@ pub fn open<R: Runtime>(
         .map_err(|e| e.to_string())?;
 
     #[cfg(windows)]
-    if provider == "chatgpt" || provider == "claude" || provider == "elevenlabs" {
+    if provider == "chatgpt" || provider == "claude" || provider == "elevenlabs" || provider == "muse" {
         let dialog_app = app.clone();
         let dialog_parent = window.clone();
         webview.with_webview(move |platform| {
@@ -994,6 +1023,7 @@ pub fn remove<R: Runtime>(app: &AppHandle<R>, account_id: String) -> Result<bool
         webview_label(&account_id, Some("chatgpt")),
         webview_label(&account_id, Some("claude")),
         webview_label(&account_id, Some("elevenlabs")),
+        webview_label(&account_id, Some("muse")),
         webview_label(&account_id, Some("gemini-tts")),
     ];
     for label in &labels {
@@ -1035,6 +1065,7 @@ pub fn remove<R: Runtime>(app: &AppHandle<R>, account_id: String) -> Result<bool
     let profiles = [
         profile_path(app, &account_id)?,
         profile_path_for_provider(app, &account_id, "chatgpt")?,
+        profile_path_for_provider(app, &account_id, "muse")?,
     ];
     let mut cleaned = true;
     for profile in profiles {
@@ -1090,6 +1121,7 @@ mod tests {
         assert_eq!(webview_label("account-id", Some("suno")), "suno-account-id");
         assert_eq!(webview_label("account-id", Some("chatgpt")), "chatgpt-account-id");
         assert_eq!(webview_label("account-id", Some("elevenlabs")), "elevenlabs-account-id");
+        assert_eq!(webview_label("account-id", Some("muse")), "muse-account-id");
     }
 
 }

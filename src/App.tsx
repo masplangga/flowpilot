@@ -9,7 +9,7 @@ import packageJson from "../package.json"
 import { loadAccounts, saveAccounts } from "./services/account-store"
 import { canPersistAccountList } from "./services/account-store-core.js"
 
-type Provider = "google-flow" | "dola" | "migoo" | "gemini" | "suno" | "chatgpt" | "claude" | "elevenlabs"
+type Provider = "google-flow" | "dola" | "migoo" | "gemini" | "suno" | "chatgpt" | "claude" | "elevenlabs" | "muse"
 type Account = {
   provider: Provider
   id: string
@@ -35,9 +35,9 @@ const PROMPT_CARD_COLORS = [{ id: "default", label: "Default / Dark" }, { id: "b
 const LICENSE_PURCHASE_URL = "https://tokotelegram.com/toko/flowpilot"
 const TELEGRAM_CHANNEL_URL = "https://t.me/+Z-7gujGSHxNiY2Rl"
 const APP_VERSION = packageJson.version
-const providerLabel = (provider: Provider) => provider === "dola" ? "Dola" : provider === "migoo" ? "Migoo" : provider === "gemini" ? "Gemini" : provider === "suno" ? "Suno" : provider === "chatgpt" ? "ChatGPT" : provider === "claude" ? "Claude" : provider === "elevenlabs" ? "ElevenLabs" : "Google Flow"
-const providerAvatar = (provider: Provider, avatarUrl: string | null) => provider === "dola" ? "/dola.png" : provider === "migoo" ? "/unnamed.png" : provider === "gemini" ? "/gemini.webp" : provider === "suno" ? "/suno.jpg" : provider === "chatgpt" ? "/chatgpt.jpg" : provider === "claude" ? "/claude-ai-icon.webp" : provider === "elevenlabs" ? "/elevenlabs.png" : (avatarUrl || "/google-flow.png")
-const PROVIDERS: Provider[] = ["claude", "google-flow", "dola", "gemini", "suno", "chatgpt", "elevenlabs"]
+const providerLabel = (provider: Provider) => provider === "dola" ? "Dola" : provider === "migoo" ? "Migoo" : provider === "gemini" ? "Gemini" : provider === "suno" ? "Suno" : provider === "chatgpt" ? "ChatGPT" : provider === "claude" ? "Claude" : provider === "elevenlabs" ? "ElevenLabs" : provider === "muse" ? "Muse" : "Google Flow"
+const providerAvatar = (provider: Provider, avatarUrl: string | null) => provider === "dola" ? "/dola.png" : provider === "migoo" ? "/unnamed.png" : provider === "gemini" ? "/gemini.webp" : provider === "suno" ? "/suno.jpg" : provider === "chatgpt" ? "/chatgpt.jpg" : provider === "claude" ? "/claude-ai-icon.webp" : provider === "elevenlabs" ? "/elevenlabs.png" : provider === "muse" ? "/muse-logo.svg" : (avatarUrl || "/google-flow.png")
+const PROVIDERS: Provider[] = ["claude", "google-flow", "muse", "dola", "gemini", "suno", "chatgpt", "elevenlabs"]
 type LicenseState = { plan: string; status: string; expires_at: string | null; lifetime: boolean; last_validated_at: string; device_id: string }
 const licensePlanLabel = (plan: string) => ({ five_minutes: "5 Minutes", one_day: "1 Day", seven_days: "7 Days", thirty_days: "30 Days", one_year: "1 Year", lifetime: "Lifetime" }[plan] || plan)
 const licenseStatusLabel = (status: string) => status ? status.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : "Unavailable"
