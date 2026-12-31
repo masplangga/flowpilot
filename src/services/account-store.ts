@@ -10,6 +10,8 @@ export type StoredAccount = {
   avatar: string
   favorite: boolean
   order: number
+  note?: string
+  limitUntil?: string
 }
 
 const invokeAccountStore = (command: string, args?: Record<string, unknown>) =>

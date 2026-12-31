@@ -1065,6 +1065,8 @@ pub fn remove<R: Runtime>(app: &AppHandle<R>, account_id: String) -> Result<bool
     let profiles = [
         profile_path(app, &account_id)?,
         profile_path_for_provider(app, &account_id, "chatgpt")?,
+        profile_path_for_provider(app, &account_id, "claude")?,
+        profile_path_for_provider(app, &account_id, "elevenlabs")?,
         profile_path_for_provider(app, &account_id, "muse")?,
     ];
     let mut cleaned = true;

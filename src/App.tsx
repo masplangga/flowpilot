@@ -19,6 +19,8 @@ type Account = {
   avatar: string
   favorite: boolean
   order: number
+  note?: string
+  limitUntil?: string
 }
 type PromptItem = { id: string; title: string; prompt: string; category: string; pinned?: boolean; cardColor?: string; created_at: string; updated_at: string; order?: number }
 type UpdatePhase = "checking" | "upToDate" | "available" | "downloading" | "installing" | "relaunching" | "error"
@@ -46,8 +48,8 @@ const plans = [
   {
     provider: "google-flow",
     name: "30 Days",
-    originalPrice: "Rp50,000",
-    price: "Rp25,000",
+    originalPrice: "Rp50.000",
+    price: "Rp25.000",
     description: "Flowpilot access for 30 days",
   },
   {
@@ -105,6 +107,16 @@ export default function App() {
   const [licenseError, setLicenseError] = useState("")
   const [licenseState, setLicenseState] = useState<LicenseState | null>(null)
   const [deviceId, setDeviceId] = useState("")
+  const [serverDown, setServerDown] = useState(false)
+  const [expiryDismissed, setExpiryDismissed] = useState(false)
+  const [noteAccount, setNoteAccount] = useState<Account | null>(null)
+  const [noteText, setNoteText] = useState("")
+  const [quotaAccount, setQuotaAccount] = useState<Account | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [key, setKey] = useState("")
   const [accounts, setAccounts] = useState<Account[]>([])
   const [provider, setProvider] = useState<Provider>("claude")
@@ -224,7 +236,49 @@ export default function App() {
     }
   }
   useEffect(() => { void checkForUpdates() }, [])
-  useEffect(() => { void (async () => { try { const id=await invoke<string>("get_device_id"); setDeviceId(id); const saved=await invoke<LicenseState|null>("get_license_state"); if(!saved?.status){setLicenseChecking(false);return} setLicenseState(saved); const validated=await invoke<LicenseState>("validate_license"); setLicenseState(validated); setLicensed(true); await invoke("expand_main_window"); const w=getCurrentWindow(); await w.show(); await w.setFocus() } catch (error) { setLicenseError(typeof error === "string" ? error : "Server Unavailable") } finally { setLicenseChecking(false) } })() }, [])
+  const [quickOpen, setQuickOpen] = useState(false)
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return
+      event.preventDefault()
+      // Halaman platform menutupi aplikasi, jadi kembali ke daftar akun dulu.
+      setView((current) => (current === "flow" || current === "storyboard" || current === "tts" ? "accounts" : current))
+      setQuickOpen(true)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+  const checkSavedLicense = async () => {
+    setLicenseChecking(true)
+    setLicenseError("")
+    let hasSavedLicense = false
+    try {
+      setDeviceId(await invoke<string>("get_device_id"))
+      const saved = await invoke<LicenseState | null>("get_license_state")
+      if (!saved?.status) {
+        setServerDown(false)
+        return
+      }
+      hasSavedLicense = true
+      setLicenseState(saved)
+      const validated = await invoke<LicenseState>("validate_license")
+      setLicenseState(validated)
+      setServerDown(false)
+      setLicensed(true)
+      await invoke("expand_main_window")
+      const w = getCurrentWindow()
+      await w.show()
+      await w.setFocus()
+    } catch (error) {
+      const message = typeof error === "string" ? error : "Server Unavailable"
+      setLicenseError(message)
+      // Lisensi tersimpan tapi server tidak terjangkau: jangan minta kunci lagi.
+      setServerDown(hasSavedLicense && message.startsWith("Server Unavailable"))
+    } finally {
+      setLicenseChecking(false)
+    }
+  }
+  useEffect(() => { void checkSavedLicense() }, [])
   useEffect(() => { if (licensed) void invoke<PromptItem[]>("list_prompts").then(setPrompts).catch(() => setPrompts([])) }, [licensed])
   const dragSourceRef = useRef<HTMLElement | null>(null)
   const dragPointerIdRef = useRef<number | null>(null)
@@ -235,6 +289,27 @@ export default function App() {
     const n = prompt("Rename account", a.name)
     if (n)
       setAccounts(accounts.map((x) => (x.id === a.id ? { ...x, name: n } : x)))
+    setMenu(null)
+  }
+  const handleNote = (a: Account) => {
+    setNoteAccount(a)
+    setNoteText(a.note || "")
+    setMenu(null)
+  }
+  const saveNote = (text: string) => {
+    if (!noteAccount) return
+    const id = noteAccount.id
+    const note = text.trim()
+    setAccounts((current) => current.map((x) => (x.id === id ? { ...x, note } : x)))
+    setNoteAccount(null)
+  }
+  const setQuota = (id: string, hours: number | null) => {
+    const current = Date.now()
+    const limitUntil = hours === null ? undefined : hours === 0 ? QUOTA_UNKNOWN : new Date(current + hours * 3600000).toISOString()
+    setNow(current)
+    setAccounts((list) => list.map((x) => (x.id === id ? { ...x, limitUntil } : x)))
+    setActive((x) => (x && x.id === id ? { ...x, limitUntil } : x))
+    setQuotaAccount(null)
     setMenu(null)
   }
   const handleDelete = (a: Account) => {
@@ -345,6 +420,12 @@ export default function App() {
     }
   }, [active, accounts, view, fullView, navigatorOpen, ttsAccount])
   const favoriteCount = uiAccounts.filter((a) => a.favorite).length
+  const expiryDaysLeft = (() => {
+    if (!licenseState || licenseState.lifetime || !licenseState.expires_at) return null
+    if (licenseState.plan === "five_minutes" || licenseState.plan === "one_day") return null
+    const days = Math.ceil((new Date(licenseState.expires_at).getTime() - Date.now()) / 86400000)
+    return days > 0 && days <= 3 ? days : null
+  })()
   const providerAccounts = uiAccounts.filter((account) => (account.provider || "google-flow") === provider)
   const selectedStoryboardAccount = uiAccounts.find((account) => account.id === selectedGoogleFlowAccountId && (account.provider || "google-flow") === "google-flow")
     || uiAccounts.filter((account) => (account.provider || "google-flow") === "google-flow").sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.order - b.order)[0]
@@ -383,7 +464,7 @@ export default function App() {
       uiAccounts.filter(
         (a) =>
           (view !== "favorites" || a.favorite) &&
-          `${a.name} ${a.email}`.toLowerCase().includes(query.toLowerCase())
+          `${a.name} ${a.email} ${a.note || ""}`.toLowerCase().includes(query.toLowerCase())
       ),
     [uiAccounts, query, view]
   )
@@ -502,6 +583,21 @@ export default function App() {
       setLicenseError(typeof error === "string" ? error : "Server Unavailable")
     } finally { activationPendingRef.current = false; setLicenseChecking(false) }
   }
+  // Kunci lama tetap tersimpan kalau aktivasi kunci baru gagal (lihat activate_license).
+  const replaceLicense = async (licenseKey: string): Promise<string | null> => {
+    if (activationPendingRef.current) return null
+    activationPendingRef.current = true
+    try {
+      const activated = await invoke<LicenseState>("activate_license", { licenseKey })
+      setLicenseState(activated)
+      setExpiryDismissed(false)
+      return null
+    } catch (error) {
+      return typeof error === "string" ? error : "Server Unavailable"
+    } finally {
+      activationPendingRef.current = false
+    }
+  }
   const openLicensePurchase = () =>
     invoke("open_external_url", { url: LICENSE_PURCHASE_URL })
   if (licenseChecking && !licensed)
@@ -512,6 +608,18 @@ export default function App() {
           <h1>Checking your license</h1>
           <p>Connecting securely to the Flowpilot license server…</p>
         </div>
+      </Gate>
+    )
+  if (!licensed && serverDown)
+    return (
+      <Gate>
+        <div className="gate-heading">
+          <h1>Can't reach the license server</h1>
+          <p>Your license is still saved on this device. Check your internet connection, then try again.</p>
+        </div>
+        <p className="dialog-error" role="alert">{licenseError}</p>
+        <button className="primary wide" onClick={() => void checkSavedLicense()}>Try again</button>
+        <button className="secondary wide" onClick={() => { setServerDown(false); setLicenseError("") }}>Enter a different key</button>
       </Gate>
     )
   if (!licensed)
@@ -560,6 +668,20 @@ export default function App() {
             <button className="primary wide" onClick={() => setAccountsLoadAttempt((attempt) => attempt + 1)}>
               Retry loading accounts
             </button>
+            <button
+              className="secondary wide"
+              disabled={updatePhase === "checking" || updatePhase === "downloading" || updatePhase === "installing" || updatePhase === "relaunching"}
+              onClick={() => void (availableUpdate ? installAvailableUpdate() : checkForUpdates())}
+            >
+              {updatePhase === "checking" ? "Checking for updates…"
+                : updatePhase === "downloading" ? "Downloading…"
+                : updatePhase === "installing" ? "Installing…"
+                : updatePhase === "relaunching" ? "Relaunching…"
+                : availableUpdate ? `Update to ${latestVersion}`
+                : "Check for Updates"}
+            </button>
+            {updateError && <p className="dialog-error">{updateError}</p>}
+            {updatePhase === "upToDate" && <p>You already have the latest version.</p>}
           </div>
         ) : (
           <div className="gate-status">
@@ -576,6 +698,9 @@ export default function App() {
         {!fullView && <Sidebar view={view} setView={setView} profile={profile} licenseState={licenseState} onStoryboard={openStoryboard} onTts={openFlowpilotTts} />}
         <main className="content flow-content">
           <FlowShell
+            now={now}
+            prompts={prompts}
+            onQuota={setQuota}
             account={view === "tts" ? ttsAccount! : active!}
             accounts={view === "tts" ? geminiAccounts : uiAccounts.filter((candidate) => (candidate.provider || "google-flow") === active!.provider)}
             provider={view === "tts" ? "gemini" : active!.provider}
@@ -678,12 +803,20 @@ export default function App() {
                   placeholder="Search accounts..."
                 />
               </label>
+              <button className="secondary quick-button" onClick={() => setQuickOpen(true)} title="Search all platforms">Ctrl+K</button>
               <button className="primary" onClick={handleAddAccount}>
                 <Icon name="plus" /> Add Account
               </button>
             </div>
           )}
         </header>
+        {(view === "accounts" || view === "favorites") && expiryDaysLeft !== null && !expiryDismissed && (
+          <div className="expiry-banner" role="status">
+            <span>Your license expires {expiryDaysLeft <= 1 ? "within 24 hours" : `in ${expiryDaysLeft} days`}.</span>
+            <button className="primary" onClick={() => void openLicensePurchase()}>Renew license</button>
+            <button className="secondary" onClick={() => setExpiryDismissed(true)}>Later</button>
+          </div>
+        )}
         {view === "accounts" && (
           <div className="toolbar">
             <div className="provider-tabs" role="tablist" aria-label="Providers">
@@ -731,6 +864,7 @@ export default function App() {
             onUpdate={() => void installAvailableUpdate()}
             licenseState={licenseState}
             onBuy={() => void openLicensePurchase()}
+            onActivate={replaceLicense}
             releaseNotes={releaseNotes}
           />
         ) : (
@@ -751,6 +885,10 @@ export default function App() {
                   onFavorite={() => handleToggleFavorite(a)}
                   onDelete={() => handleDelete(a)}
                   onRename={() => handleRename(a)}
+                  onNote={() => handleNote(a)}
+                  quotaMs={quotaLeft(a, now)}
+                  onQuota={() => { setQuotaAccount(a); setMenu(null) }}
+                  onQuotaClear={() => setQuota(a.id, null)}
                   dragEnabled={view === "accounts" && !query.trim()}
                   isDragging={draggingId === a.id}
                   isDropTarget={dragTargetId === a.id}
@@ -790,6 +928,60 @@ export default function App() {
                 >
                   Delete account
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {quickOpen && (
+          <QuickSearch
+            accounts={uiAccounts}
+            now={now}
+            onClose={() => setQuickOpen(false)}
+            onPick={(a) => {
+              setQuickOpen(false)
+              if (a.provider === "google-flow") setSelectedGoogleFlowAccountId(a.id)
+              if (a.provider === "gemini") setSelectedGeminiAccountId(a.id)
+              setActive(a)
+              setView("flow")
+            }}
+          />
+        )}
+        {quotaAccount && (
+          <div className="overlay">
+            <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="quota-title">
+              <h2 id="quota-title">Quota empty: {quotaAccount.name}</h2>
+              <p>When does the quota reset?</p>
+              <div className="quota-options">
+                {QUOTA_OPTIONS.map((option) => (
+                  <button key={option.hours} className={`secondary ${option.hours === 0 ? "quota-unknown" : ""}`} onClick={() => setQuota(quotaAccount.id, option.hours)}>{option.label}</button>
+                ))}
+              </div>
+              <div className="dialog-actions">
+                <button className="secondary" onClick={() => setQuotaAccount(null)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        )}
+        {noteAccount && (
+          <div className="overlay">
+            <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="note-title">
+              <h2 id="note-title">Note for {noteAccount.name}</h2>
+              <p>For example: "Client A" or "Work email".</p>
+              <input
+                autoFocus
+                value={noteText}
+                onChange={(event) => setNoteText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") saveNote(noteText)
+                  if (event.key === "Escape") setNoteAccount(null)
+                }}
+                placeholder="Write a short note"
+                maxLength={80}
+              />
+              <div className="dialog-actions">
+                {noteAccount.note && <button className="secondary" onClick={() => saveNote("")}>Remove note</button>}
+                <button className="secondary" onClick={() => setNoteAccount(null)}>Cancel</button>
+                <button className="primary" onClick={() => saveNote(noteText)}>Save</button>
               </div>
             </div>
           </div>
@@ -860,6 +1052,82 @@ function Brand() {
       <span className="brand-logo"><img className="brand-image" src="/foursquare.png" alt="Flowpilot logo" /></span>
       <span className="brand-name">Flowpilot</span>
       <small className="brand-version">v{APP_VERSION}</small>
+    </div>
+  )
+}
+const QUOTA_OPTIONS = [
+  { label: "1 hour", hours: 1 },
+  { label: "3 hours", hours: 3 },
+  { label: "5 hours", hours: 5 },
+  { label: "12 hours", hours: 12 },
+  { label: "24 hours", hours: 24 },
+  { label: "7 days", hours: 168 },
+  { label: "I don't know", hours: 0 },
+]
+// Jam reset tidak diketahui: disimpan sebagai tanggal jauh di depan, dihapus manual.
+const QUOTA_UNKNOWN = "9999-12-31T00:00:00.000Z"
+// Sisa waktu kuota habis dalam milidetik; 0 kalau tidak ditandai atau sudah lewat.
+function quotaLeft(account: Account, now: number) {
+  if (!account.limitUntil) return 0
+  const left = new Date(account.limitUntil).getTime() - now
+  return left > 0 ? left : 0
+}
+const isUnknownReset = (ms: number) => ms > 365 * 86400000
+function formatLeft(ms: number) {
+  if (isUnknownReset(ms)) return "Empty"
+  const minutes = Math.ceil(ms / 60000)
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  if (days) return `${days}d ${hours}h`
+  if (hours) return `${hours}h ${minutes % 60}m`
+  return `${minutes}m`
+}
+function QuickSearch({ accounts, now, onPick, onClose }: { accounts: Account[]; now: number; onPick: (account: Account) => void; onClose: () => void }) {
+  const [text, setText] = useState("")
+  const [index, setIndex] = useState(0)
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean)
+  const results = accounts
+    .filter((a) => {
+      const haystack = `${a.name} ${providerLabel(a.provider)} ${a.note || ""} ${a.email || ""}`.toLowerCase()
+      return words.every((word) => haystack.includes(word))
+    })
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider) || a.order - b.order)
+  const selected = Math.min(index, Math.max(results.length - 1, 0))
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { listRef.current?.querySelector(".selected")?.scrollIntoView({ block: "nearest" }) }, [selected, text])
+  return (
+    <div className="overlay quick-overlay" onClick={onClose}>
+      <div className="dialog quick-dialog" role="dialog" aria-modal="true" aria-label="Quick search" onClick={(event) => event.stopPropagation()}>
+        <input
+          autoFocus
+          value={text}
+          onChange={(event) => { setText(event.target.value); setIndex(0) }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") onClose()
+            if (event.key === "ArrowDown") { event.preventDefault(); setIndex(Math.min(selected + 1, results.length - 1)) }
+            if (event.key === "ArrowUp") { event.preventDefault(); setIndex(Math.max(selected - 1, 0)) }
+            if (event.key === "Enter" && results[selected]) onPick(results[selected])
+          }}
+          placeholder="Search all accounts, e.g. claude klien"
+        />
+        <div className="quick-list" ref={listRef}>
+          {results.map((a, i) => {
+            const left = quotaLeft(a, now)
+            return (
+              <button key={a.id} className={i === selected ? "selected" : ""} onMouseMove={() => setIndex(i)} onClick={() => onPick(a)}>
+                <img src={providerAvatar(a.provider, a.avatarUrl)} alt="" />
+                <span>
+                  <b>{a.name}</b>
+                  <small>{providerLabel(a.provider)}{a.note ? ` · ${a.note}` : ""}</small>
+                </span>
+                {left > 0 && <em>{formatLeft(left)}</em>}
+              </button>
+            )
+          })}
+          {results.length === 0 && <p>No matching accounts.</p>}
+        </div>
+        <p className="quick-hint">↑ ↓ to choose · Enter to open · Esc to close</p>
+      </div>
     </div>
   )
 }
@@ -1193,7 +1461,23 @@ function FlowpilotTts({
     </section>
   )
 }
-function LicensePage({ licenseState, onBuy }: { licenseState: LicenseState | null; onBuy: () => void }) {
+function LicensePage({ licenseState, onBuy, onActivate }: { licenseState: LicenseState | null; onBuy: () => void; onActivate: (key: string) => Promise<string | null> }) {
+  const [newKey, setNewKey] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const submit = async () => {
+    if (!newKey.trim() || busy) return
+    setBusy(true)
+    setResult(null)
+    const error = await onActivate(newKey.trim())
+    setBusy(false)
+    if (error) {
+      setResult({ ok: false, text: `${error}. Your current license is unchanged.` })
+      return
+    }
+    setNewKey("")
+    setResult({ ok: true, text: "New license activated." })
+  }
   return (
     <div className="feature-page license-settings-panel">
       <section className="license-info">
@@ -1217,6 +1501,28 @@ function LicensePage({ licenseState, onBuy }: { licenseState: LicenseState | nul
         </div>
         <button className="secondary license-manage-button" onClick={onBuy}>Manage License</button>
       </section>
+      {!licenseState?.lifetime && (
+        <section className="info-card new-license">
+          <h2>Have a new license key?</h2>
+          <p>Enter it here to renew or upgrade. It replaces your current license right away, and any time left is not added.</p>
+          <div className="new-license-row">
+            <span className="input-with-icon">
+              <Icon name="key" />
+              <input
+                value={newKey}
+                onChange={(event) => { setNewKey(event.target.value); setResult(null) }}
+                onKeyDown={(event) => { if (event.key === "Enter") void submit() }}
+                placeholder="Enter new license key"
+              />
+            </span>
+            <button className="primary" onClick={() => void submit()} disabled={busy || !newKey.trim()}>
+              {busy ? "Activating…" : "Activate"}
+            </button>
+          </div>
+          {result && <p className={result.ok ? "new-license-ok" : "dialog-error"} role="status">{result.text}</p>}
+        </section>
+      )}
+      {licenseState?.lifetime && result?.ok && <p className="new-license-ok" role="status">{result.text}</p>}
       <div className="section-heading">
         <h3>Plans</h3>
         <p>Extend or upgrade your access at any time.</p>
@@ -1441,6 +1747,10 @@ function Card({
   onFavorite,
   onDelete,
   onRename,
+  onNote,
+  quotaMs,
+  onQuota,
+  onQuotaClear,
   dragEnabled,
   isDragging,
   isDropTarget,
@@ -1453,13 +1763,17 @@ function Card({
   onFavorite: () => void
   onDelete: () => void
   onRename: () => void
+  onNote: () => void
+  quotaMs: number
+  onQuota: () => void
+  onQuotaClear: () => void
   dragEnabled: boolean
   isDragging: boolean
   isDropTarget: boolean
   onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void
 }) {
   return (
-    <article data-account-id={a.id} onPointerDown={onPointerDown} className={`card ${dragEnabled ? "is-draggable" : ""} ${isDragging ? "is-dragging" : ""} ${isDropTarget ? "is-drop-target" : ""}`}>
+    <article data-account-id={a.id} onPointerDown={onPointerDown} className={`card ${dragEnabled ? "is-draggable" : ""} ${isDragging ? "is-dragging" : ""} ${isDropTarget ? "is-drop-target" : ""} ${quotaMs ? "is-limited" : ""}`}>
       <div className="card-top">
         <div className={`avatar large provider-avatar-${a.provider}`}>
           <img
@@ -1484,6 +1798,8 @@ function Card({
           {menuOpen && (
             <div className="account-menu">
               <button onClick={onRename}>Rename</button>
+              <button onClick={onNote}>{a.note ? "Edit note" : "Add note"}</button>
+              <button onClick={quotaMs ? onQuotaClear : onQuota}>{quotaMs ? "Quota is back" : "Mark quota empty"}</button>
               <button onClick={onFavorite}>
                 {a.favorite ? "Remove from Favorites" : "Add to Favorites"}
               </button>
@@ -1499,6 +1815,16 @@ function Card({
       <div className="card-body">
         <h2 title={a.name}>{a.name}</h2>
         <p className="card-provider"><i aria-hidden="true" />{providerLabel(a.provider)}</p>
+        {quotaMs ? (
+          <button className="card-quota is-empty-now" onClick={onQuotaClear} title="Click to clear">{isUnknownReset(quotaMs) ? "Quota empty · click when it's back" : `Quota empty · resets in ${formatLeft(quotaMs)}`}</button>
+        ) : (
+          <button className="card-quota" onClick={onQuota}>Mark quota empty</button>
+        )}
+        {a.note ? (
+          <button className="card-note" onClick={onNote} title={a.note}>{a.note}</button>
+        ) : (
+          <button className="card-note is-empty" onClick={onNote}><Icon name="plus" /> Add note</button>
+        )}
       </div>
       <button className="primary wide" onClick={onOpen}>
         Open {providerLabel(a.provider)} <Icon name="arrow" />
@@ -1539,6 +1865,7 @@ function Settings({
   onUpdate,
   licenseState,
   onBuy,
+  onActivate,
   releaseNotes,
 }: {
   profile: { name: string; avatar: string | null }
@@ -1554,6 +1881,7 @@ function Settings({
   onUpdate: () => void
   licenseState: LicenseState | null
   onBuy: () => void
+  onActivate: (key: string) => Promise<string | null>
   releaseNotes: string[]
 }) {
   const [tab, setTab] = useState<"general" | "license" | "updates" | "help">(available ? "updates" : "general")
@@ -1638,7 +1966,7 @@ function Settings({
       </section>
       </div>
       )}
-      {tab === "license" && <LicensePage licenseState={licenseState} onBuy={onBuy} />}
+      {tab === "license" && <LicensePage licenseState={licenseState} onBuy={onBuy} onActivate={onActivate} />}
       {tab === "updates" && (
       <div className="settings-grid">
       <UpdatePanel
@@ -1679,7 +2007,13 @@ function FlowShell({
   storyboard,
   tts,
   forceNavigation,
+  now,
+  prompts,
+  onQuota,
 }: {
+  now: number
+  prompts: PromptItem[]
+  onQuota: (id: string, hours: number | null) => void
   account: Account
   accounts: Account[]
   fullView: boolean
@@ -1697,6 +2031,28 @@ function FlowShell({
   const providerName = storyboard ? "Storyboard" : tts ? "Flowpilot TTS" : providerLabel(provider)
   const [status, setStatus] = useState(`Loading ${providerName}...`)
   const containerRef = useRef<HTMLDivElement>(null)
+  const [quotaOpen, setQuotaOpen] = useState(false)
+  const [promptsOpen, setPromptsOpen] = useState(false)
+  const [promptQuery, setPromptQuery] = useState("")
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [openPromptId, setOpenPromptId] = useState<string | null>(null)
+  useEffect(() => { setQuotaOpen(false) }, [account.id])
+  // prompts.json dan accounts tidak diubah di sini; panel hanya membaca.
+  const currentLeft = quotaLeft(accounts.find((x) => x.id === account.id) || account, now)
+  const nextAccount = (() => {
+    const at = accounts.findIndex((x) => x.id === account.id)
+    const rest = [...accounts.slice(at + 1), ...accounts.slice(0, Math.max(at, 0))]
+    return rest.find((x) => x.id !== account.id && !quotaLeft(x, now)) || null
+  })()
+  const shownPrompts = [...prompts]
+    .sort((x, y) => Number(Boolean(y.pinned)) - Number(Boolean(x.pinned)) || (x.order ?? 0) - (y.order ?? 0))
+    .filter((item) => `${item.title} ${item.prompt}`.toLowerCase().includes(promptQuery.toLowerCase()))
+  const copyPrompt = (item: PromptItem) => {
+    void navigator.clipboard?.writeText(item.prompt).then(() => {
+      setCopiedId(item.id)
+      window.setTimeout(() => setCopiedId(null), 1500)
+    })
+  }
   useEffect(() => {
     let cancelled = false
     const rect = containerRef.current?.getBoundingClientRect()
@@ -1756,8 +2112,25 @@ function FlowShell({
       <div className="flow-bar">
         <button className="back" onClick={onBack}><Icon name="back" /> Accounts</button>
         <span className="flow-status"><i aria-hidden="true" />{status}</span>
-        <div className="flow-controls">
+        <div className={`flow-controls ${quotaOpen ? "is-picking" : ""}`}>
           {storyboard && <button className="secondary" onClick={onRetry}>Retry Storyboard</button>}
+          {quotaOpen ? (
+            <>
+              <span className="flow-quota-label">Resets in</span>
+              {QUOTA_OPTIONS.map((option) => (
+                <button key={option.hours} className="secondary" onClick={() => { onQuota(account.id, option.hours); setQuotaOpen(false) }} title={option.label}>{option.hours === 0 ? "Not sure" : option.hours > 24 ? `${option.hours / 24}d` : `${option.hours}h`}</button>
+              ))}
+              <button className="secondary" onClick={() => setQuotaOpen(false)}>Cancel</button>
+            </>
+          ) : (
+            <>
+              <button className={`secondary ${currentLeft ? "is-limited-now" : ""}`} onClick={() => (currentLeft ? onQuota(account.id, null) : setQuotaOpen(true))} title={currentLeft ? "Click to clear" : "Mark this account's quota as empty"}>
+                {!currentLeft ? "Quota empty" : isUnknownReset(currentLeft) ? "Empty · clear" : `Empty · ${formatLeft(currentLeft)}`}
+              </button>
+              <button className="secondary" onClick={() => nextAccount && onSelectAccount(nextAccount)} disabled={!nextAccount} title={nextAccount ? `Switch to ${nextAccount.name}` : "No other account with quota"}>Next account</button>
+              <button className="secondary" onClick={() => setPromptsOpen((open) => !open)} aria-pressed={promptsOpen}>Prompts</button>
+            </>
+          )}
           <div className="mini-navigator">
             <button className="navigator-trigger" onClick={onToggleNavigator} aria-expanded={navigatorOpen}>
               <img src={providerAvatar(account.provider, account.avatarUrl)} alt="" />
@@ -1774,6 +2147,7 @@ function FlowShell({
                   >
                     <img src={providerAvatar(candidate.provider, candidate.avatarUrl)} alt="" />
                     <span>{candidate.name}</span>
+                    {quotaLeft(candidate, now) > 0 && <em className="navigator-limit">{formatLeft(quotaLeft(candidate, now))}</em>}
                   </button>
                 ))}
               </div>
@@ -1784,7 +2158,33 @@ function FlowShell({
           </button>
         </div>
       </div>
-      <div ref={containerRef} className="webview-host" aria-label={`${providerName} WebView`} />
+      <div className="flow-body">
+        <div ref={containerRef} className="webview-host" aria-label={`${providerName} WebView`} />
+        {promptsOpen && (
+          <div className="prompt-panel">
+            <input value={promptQuery} onChange={(event) => setPromptQuery(event.target.value)} placeholder="Search prompts..." />
+            <div className="prompt-panel-list">
+              {shownPrompts.map((item) => {
+                const open = openPromptId === item.id
+                return (
+                  <div key={item.id} className={`prompt-item ${open ? "is-open" : ""}`}>
+                    <button className="prompt-item-body" onClick={() => setOpenPromptId(open ? null : item.id)} aria-expanded={open}>
+                      <b>{item.title}</b>
+                      {item.category && <small>{item.category}</small>}
+                      <span>{item.prompt}</span>
+                    </button>
+                    <div className="prompt-item-actions">
+                      <button onClick={() => setOpenPromptId(open ? null : item.id)}>{open ? "Hide" : "Read all"}</button>
+                      <button className="prompt-item-copy" onClick={() => copyPrompt(item)}>{copiedId === item.id ? "Copied ✓" : "Copy"}</button>
+                    </div>
+                  </div>
+                )
+              })}
+              {shownPrompts.length === 0 && <p>{prompts.length === 0 ? "No prompts yet. Add them in Prompt Library." : "No matching prompts."}</p>}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
